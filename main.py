@@ -15,8 +15,46 @@ GOOD_KEYWORDS = ["аналитик", "анализ", "данные", "иссле
 BAD_KEYWORDS = ["строительство", "ремонт", "уборка", "охрана", "продукты", "питание"]
 
 def parse_rss():
-    """Парсинг RSS с zakupki.gov.ru"""
+    """Парсинг RSS с zakupki.gov.ru + диагностика"""
     tenders = []
+    try:
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+            "Accept": "application/xml, text/xml, application/rss+xml, */*"
+        }
+        response = requests.get(RSS_URL, headers=headers, timeout=20)
+
+        # === ДИАГНОСТИКА: что реально вернул сайт ===
+        print(f"STATUS: {response.status_code}")
+        print(f"CONTENT-TYPE: {response.headers.get('Content-Type', 'нет')}")
+        print(f"ДЛИНА ОТВЕТА: {len(response.content)} байт")
+        print(f"НАЧАЛО ОТВЕТА:\n{response.text[:600]}")
+        # ============================================
+
+        if response.status_code == 200 and response.content.strip().startswith(b'<?xml'):
+            root = ET.fromstring(response.content)
+            for item in root.findall('.//item'):
+                title = html.unescape(item.findtext('title', 'Без названия'))
+                link = item.findtext('link', '')
+                description = html.unescape(item.findtext('description', 'Описание не указано'))
+                pub_date = item.findtext('pubDate', '—')
+                notice_number = "—"
+                if '(' in title and ')' in title:
+                    notice_number = title[title.index('(')+1:title.index(')')]
+                tenders.append({
+                    "name": title, "link": link,
+                    "description": description[:200],
+                    "pub_date": pub_date, "notice_number": notice_number
+                })
+        else:
+            print(">>> Ответ НЕ XML-фид — скорее всего блокировка или это HTML-страница")
+            return get_mock_tenders()
+
+    except Exception as e:
+        print(f">>> ИСКЛЮЧЕНИЕ: {type(e).__name__}: {e}")
+        return get_mock_tenders()
+
+    return tenders
     
     try:
         headers = {
